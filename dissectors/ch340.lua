@@ -30,7 +30,7 @@ control.fields.modem = ProtoField.uint8("ch340.ctl.modem", "Modem", base.HEX)
 bulk.fields.data_in = ProtoField.bytes("ch340.bulk.data_in", "Data In")
 bulk.fields.data_out = ProtoField.bytes("ch340.bulk.data_out", "Data Out")
 
-local serial_tbl = DissectorTable.heuristic_new("ch340.serial_data", bulk)
+pcall(DissectorTable.heuristic_new, "ch340.serial_data", bulk)
 
 function control.dissector(buffer, pinfo, tree)
   if buffer:captured_len() < 1 then return end

@@ -2,10 +2,10 @@ local proto = Proto("pl2303.bulk", "PL2303 Serial Data")
 
 local ep_dir_f = Field.new("usb.endpoint_address.direction")
 
-proto.fields.data_in_F = ProtoField.bytes("pl2303.bulk.data_in", "Data In")
-proto.fields.data_out_F = ProtoField.bytes("pl2303.bulk.data_out", "Data Out")
+proto.fields.data_in = ProtoField.bytes("pl2303.bulk.data_in", "Data In")
+proto.fields.data_out = ProtoField.bytes("pl2303.bulk.data_out", "Data Out")
 
-local serial_tbl = DissectorTable.heuristic_new("pl2303.serial_data", proto)
+pcall(DissectorTable.heuristic_new, "pl2303.serial_data", proto)
 
 function proto.dissector(buffer, pinfo, tree)
   if buffer:captured_len() < 1 then return end
