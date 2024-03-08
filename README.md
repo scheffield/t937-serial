@@ -2,24 +2,20 @@
 
 This repo contains tools, notes and data from reverse engineering the Puhui T-937/M Reflow Oven's Serial protocol.
 
+- `web`: a WebSerial based control panel for the oven
+- `simulator`: Python implementation of the oven Serial protocol (for testing)
 - `captures`: Wireshark captures of Serial communications
 - `dissectors`: Wireshark Lua plugins for dissecting messages
   - `ch340.lua`: dissects USB captures for CH340/341-based USB-to-Serial converters
   - `pl2303.lua`: dissects USB captures for PL2303-based USB-to-Serial converters
   - `t937.lua`: dissects the actual Serial messages
 
-## Capturing USB-to-Serial communications on Windows
+The directories contain READMEs with more information for each component.
+Some more information and commentary on the process can be found on [my blog][blog].
 
-- install Wireshark with USBPcap
-  - make sure you [have `USBPcapCMD.exe` in your extcap directory][usbpcapcmd]
-- add the Lua scripts to your plugins or instruct wireshark to load them from elsewhere:
-  - `-Xlua_script:ch340.lua,t937.lua`
-- set up capture options
-  - disable "Capture from all devices connected"
-  - disable "Capture from newly connected devices"
-  - enable Inject already connected devices' descriptors..."
-  - enable only the USB-to-Serial device
-- start capturing
-- connect from Pb-Free.exe
+## Disclaimer and License
+The purpose of this project and the resulting software is to make the oven compatible with non-Windows systems, which are not supported by the manufacturer.
+To this end, the communication protocol has been reverse-engineered by observing it in action only, none of the original software has been decompiled.
+As such, all information and software in this repository is to be used and distributed only for the purpose of interoperability in concordance with EU law, in particular EU directive 2016/943.
 
-[usbpcapcmd]: https://desowin.org/usbpcap/tour.html
+[blog]: http://mmm.s-ol.nu/blog/reversing-serial/
