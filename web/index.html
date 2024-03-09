@@ -5,13 +5,33 @@
   </head>
   <body>
     <nav>
-      <label id="status"></label>
+      <label id="temps"></label>
     </nav>
     <aside>
       <section>
         <h1>device</h1>
-        <button id="connect">connect</button>
-        <button id="disconnect">disconnect</button>
+        <div>
+          <label id="status"></label>
+          <button id="connect">connect</button>
+        </div>
+        <div>
+          <select id="profile" value="">
+            <option value="">none</option>
+            <option value="0">profile 1</option>
+            <option value="1">profile 2</option>
+            <option value="2">profile 3</option>
+            <option value="3">profile 4</option>
+            <option value="4">profile 5</option>
+            <option value="5">profile 6</option>
+            <option value="6">profile 7</option>
+            <option value="7">profile 8</option>
+          </select>
+          <button id="start">start</button>
+        </div>
+        <div>
+          <button id="read">read</button>
+          <button id="write">write</button>
+        </div>
       </section>
       <section>
         <h1>manual control</h1>
