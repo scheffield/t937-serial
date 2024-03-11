@@ -1,0 +1,18 @@
+html {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  display: flex;
+  min-height: 100vh;
+  margin: 0;
+}
+
+aside {
+  padding: 1em;
+}
+
+#plot {
+  flex: 1 0 400px;
+}

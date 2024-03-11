@@ -1,5 +1,6 @@
 import { ADDR, FUNC, ARG, Message } from './protocol.js';
 import { hex, concat } from './utils.js';
+import * as plot from './plot.js';
 import * as PROTOCOL from './protocol.js';
 import * as UTILS from './utils.js';
 
@@ -129,8 +130,11 @@ const onMessage = async (msg) => {
       const temp2 = msg.get16(2);
       const temp3 = msg.get16(4);
       TEMPS = `${temp1}°C - ${temp2}°C // ${temp3}°C`;
+
       if (!STATUS || STATUS === 'connecting') {
 	      STATUS = 'idle';
+      } else if (STATUS === 'running' || STATUS == 'manual') {
+	      plot.addPoint((temp1 + temp2) / 2);
       }
       break;
     }
@@ -224,6 +228,7 @@ el.start.onclick = () => {
 		if (el.profile.value !== '') {
 			const i = +el.profile.value;
 			send8(FUNC.C_STARTSTOP, i, ARG.STARTSTOP_START);
+			plot.clear();
 		}
 	} else if (STATUS === 'running') {
 		STATUS = 'idle';
