@@ -193,7 +193,9 @@ const pwms = [
 	[el.cool, el.cool_mode],
 ];
 for (const [slider, checkbox] of pwms) {
-	slider.onchange = async () => {
+	slider.onchange = async (e) => {
+  	if (!PORT) return;
+
 		checkbox.checked = +slider.value;
 		await send8(FUNC.C_PWM_HEAT, +el.heat.value, el.heat_mode.checked ? ARG.PWM_ON : ARG.PWM_OFF);
 		await send8(FUNC.C_PWM_COOL, +el.cool.value, el.cool_mode.checked ? ARG.PWM_ON : ARG.PWM_OFF);
@@ -204,7 +206,9 @@ for (const [slider, checkbox] of pwms) {
 			updateUI();
 		}
 	};
-	checkbox.onchange = async () => {
+	checkbox.onchange = async (e) => {
+  	if (!PORT) return;
+
 		if (checkbox.checked && +slider.value === 0) {
 			slider.value = 0x64;
 		}

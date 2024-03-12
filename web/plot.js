@@ -58,6 +58,9 @@ const onresize = () => {
 
   x.range([margin, width-2*margin]);
   y.range([height-2*margin, margin]);
+  xa.transition().call(d3.axisBottom(x).tickFormat(minsec))
+  ya.transition().call(d3.axisLeft(y))
+  plot.transition().attr('d', line(POINTS));
 
   xa.attr('transform', `translate(0, ${height - 2*margin})`);
   ya.attr('transform', `translate(${margin}, 0)`);
