@@ -70,14 +70,14 @@ export class Message {
   }
 
   getDataArray() {
-	  return new Uint8Array(this.buf, 4, this.buf.byteLength - 6);
+    return new Uint8Array(this.buf, 4, this.buf.byteLength - 6);
   }
 
   toString() {
-	  const address = lookup(ADDR, this.address) ?? "????";
-	  const func = lookup(FUNC, this.func) ?? "?_??";
-	  const data = this.getDataArray();
-	  return `to ${address}: ${func.substr(2)} [${data}]`;
+    const address = lookup(ADDR, this.address) ?? "????";
+    const func = lookup(FUNC, this.func) ?? "?_??";
+    const data = this.getDataArray();
+    return `to ${address}: ${func.substr(2)} [${data}]`;
   }
 
   static from8(addr, func, data) {
