@@ -198,6 +198,7 @@ for (const [slider, checkbox] of pwms) {
 
     checkbox.checked = +slider.value;
     await send8(FUNC.C_PWM_HEAT, +el.heat.value, el.heat_mode.checked ? ARG.PWM_ON : ARG.PWM_OFF);
+    await sleep(0.05);
     await send8(FUNC.C_PWM_COOL, +el.cool.value, el.cool_mode.checked ? ARG.PWM_ON : ARG.PWM_OFF);
     if (STATUS === 'idle' && el.heat_mode.checked) {
       STATUS = 'manual';
@@ -213,6 +214,7 @@ for (const [slider, checkbox] of pwms) {
       slider.value = 0x64;
     }
     await send8(FUNC.C_PWM_HEAT, +el.heat.value, el.heat_mode.checked ? ARG.PWM_ON : ARG.PWM_OFF);
+    await sleep(0.05);
     await send8(FUNC.C_PWM_COOL, +el.cool.value, el.cool_mode.checked ? ARG.PWM_ON : ARG.PWM_OFF);
     if (STATUS === 'idle' && el.heat_mode.checked) {
       STATUS = 'manual';
