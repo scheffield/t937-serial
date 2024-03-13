@@ -244,15 +244,15 @@ el.start.onclick = () => {
     START_TIME = Date.now();
     END_TIME = null;
 
+    PLOTS.temp1.data.length = 0;
+    PLOTS.temp2.data.length = 0;
+    PLOTS.temp3.data.length = 0;
+    PLOTS.tempavg.data.length = 0;
+    plot.update();
+
     if (el.profile.value !== '') {
       const i = +el.profile.value;
       send8(FUNC.C_STARTSTOP, i, ARG.STARTSTOP_START);
-
-      PLOTS.temp1.data.length = 0;
-      PLOTS.temp2.data.length = 0;
-      PLOTS.temp3.data.length = 0;
-      PLOTS.tempavg.data.length = 0;
-      plot.update();
     }
   } else if (STATUS === 'running') {
     STATUS = 'idle';
