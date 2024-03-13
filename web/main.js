@@ -31,7 +31,6 @@ let STATUS = null; // null | 'connecting' | 'idle' | 'manual' | 'running'
 let START_TIME = null;
 let END_TIME = null;
 let TIMEOUT;
-let TEMPS = '';
 
 const PLOTS = {
   temp1: plot.addPlot('temp1'),
@@ -41,7 +40,7 @@ const PLOTS = {
 };
 
 const elements = [
-  'temps',
+  'temps_chamber', 'temps_controller',
   'connect', 'status', 'profile', 'start', 'read', 'write',
   'heat', 'heat_mode', 'cool', 'cool_mode',
 ];
@@ -56,13 +55,14 @@ const updateUI = () => {
   el.read.disabled = !ready;
   el.write.disabled = !ready;
 
-  el.temps.innerText = TEMPS;
   const end = END_TIME ?? Date.now();
   const duration = START_TIME && Math.floor((end - START_TIME) / 1000);
 
   switch (STATUS) {
     case null:
       el.status.innerText = '(disconnected)';
+      el.temps_chamber.innerText = '-';
+      el.temps_controller.innerText = '-';
       break;
 
     case 'connecting':
@@ -136,7 +136,8 @@ const onMessage = async (msg) => {
       const temp1 = msg.get16(0);
       const temp2 = msg.get16(2);
       const temp3 = msg.get16(4);
-      TEMPS = `${temp1}°C - ${temp2}°C // ${temp3}°C`;
+      el.temps_chamber.innerText = `${temp1}°C / ${temp2}°C`;
+      el.temps_controller.innerText = `${temp3}°C`;
 
       if (!STATUS || STATUS === 'connecting') {
         STATUS = 'idle';

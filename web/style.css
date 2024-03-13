@@ -40,6 +40,9 @@ aside button,
 aside label {
   min-width: 80px;
 }
+aside div label + label {
+  text-align: right;
+}
 
 .grow {
   flex-grow: 1;
