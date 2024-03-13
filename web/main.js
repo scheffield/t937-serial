@@ -33,10 +33,12 @@ let END_TIME = null;
 let TIMEOUT;
 
 const PLOTS = {
-  temp1: plot.addPlot('temp1'),
-  temp2: plot.addPlot('temp2'),
-  temp3: plot.addPlot('temp3'),
-  tempavg: plot.addPlot('tempavg'),
+  paste: plot.addPlot('paste', 'slategray', [[0, 24]], true),
+  setpoint: plot.addPlot('setpoint', 'teal', [[0, 24]], true),
+  temp1: plot.addPlot('temp1', 'plum'),
+  temp2: plot.addPlot('temp2', 'salmon'),
+  temp3: plot.addPlot('temp3', 'sienna'),
+  tempavg: plot.addPlot('tempavg', 'rebeccapurple'),
 };
 
 const elements = [

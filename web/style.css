@@ -50,4 +50,5 @@ aside div label + label {
 
 #plot {
   flex: 1 0 400px;
+  user-select: none;
 }
