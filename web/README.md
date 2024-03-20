@@ -7,3 +7,7 @@ WebSerial is only available on HTTP/S origins, so to run the application locally
     cd t937-serial/web
     python -m http.server
     # now live at http://localhost:8000
+
+## WebSocket development mode
+
+To use WebSocket transport for development, add `#ws` to the site URL: http://localhost:8000/#ws
