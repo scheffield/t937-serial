@@ -32,18 +32,27 @@ let START_TIME = null;
 let END_TIME = null;
 let TIMEOUT;
 
-const PLOTS = {
-  paste: plot.addPlot('paste', 'slategray', [[0, 24]], true),
-  setpoint: plot.addPlot('setpoint', 'teal', [[0, 24]], true),
-  temp1: plot.addPlot('temp1', 'plum'),
-  temp2: plot.addPlot('temp2', 'salmon'),
-  temp3: plot.addPlot('temp3', 'sienna'),
-  tempavg: plot.addPlot('tempavg', 'rebeccapurple'),
-};
+plot.addPlot('paste', {
+  color: 'slategray',
+  data: [[0, 24]],
+  interactive: true,
+});
+plot.addPlot('profile', {
+  color: 'teal',
+  data: [[0, 24]],
+  interactive: true,
+});
+plot.addPlot('temp1', { color: 'plum' });
+plot.addPlot('temp2', { color: 'salmon' });
+plot.addPlot('temp3', { color: 'sienna' });
+plot.addPlot('tempavg', { color: 'rebeccapurple' });
 
 const elements = [
   'temps_chamber', 'temps_controller',
-  'connect', 'status', 'profile', 'start', 'read', 'write',
+  'connect', 'status',
+  'profile', 'start', 'read', 'write',
+  'profile_load', 'profile_save', 'profile_create', 'profile_show', 'profile_edit',
+  'paste_load', 'paste_save', 'paste_create', 'paste_show', 'paste_edit',
   'heat', 'heat_mode', 'cool', 'cool_mode',
 ];
 const el = Object.fromEntries(elements.map(id => [id, document.getElementById(id)]));
@@ -56,6 +65,11 @@ const updateUI = () => {
   el.start.disabled = !ready;
   el.read.disabled = !ready;
   el.write.disabled = !ready;
+
+  el.profile_show.firstElementChild.firstElementChild.href.baseVal = plot.PLOTS.profile.visible ? '#i-eye' : '#i-no-eye';
+  el.paste_show.firstElementChild.firstElementChild.href.baseVal = plot.PLOTS.paste.visible ? '#i-eye' : '#i-no-eye';
+  el.profile_edit.firstElementChild.firstElementChild.href.baseVal = plot.ACTIVE === 'profile' ? '#i-pencil' : '#i-no-pencil';
+  el.paste_edit.firstElementChild.firstElementChild.href.baseVal = plot.ACTIVE === 'paste' ? '#i-pencil' : '#i-no-pencil';
 
   const end = END_TIME ?? Date.now();
   const duration = START_TIME && Math.floor((end - START_TIME) / 1000);
@@ -83,6 +97,8 @@ const updateUI = () => {
       el.status.innerText = `profile ${+el.profile.value + 1} - ${duration}s`;
       break;
   }
+
+  plot.update();
 };
 
 updateUI();
@@ -133,12 +149,11 @@ const onMessage = async (msg) => {
       if (!STATUS || STATUS === 'connecting') {
         STATUS = 'idle';
       } else if (STATUS === 'running' || STATUS == 'manual') {
-        const t = PLOTS.temp1.data.length;
-        PLOTS.temp1.data.push([t, temp1]);
-        PLOTS.temp2.data.push([t, temp2]);
-        PLOTS.temp3.data.push([t, temp3]);
-        PLOTS.tempavg.data.push([t, (temp1 + temp2) / 2]);
-        plot.update();
+        const t = plot.PLOTS.temp1.data.length;
+        plot.PLOTS.temp1.data.push([t, temp1]);
+        plot.PLOTS.temp2.data.push([t, temp2]);
+        plot.PLOTS.temp3.data.push([t, temp3]);
+        plot.PLOTS.tempavg.data.push([t, (temp1 + temp2) / 2]);
       }
       break;
     }
@@ -194,11 +209,10 @@ el.start.onclick = () => {
     START_TIME = Date.now();
     END_TIME = null;
 
-    PLOTS.temp1.data.length = 0;
-    PLOTS.temp2.data.length = 0;
-    PLOTS.temp3.data.length = 0;
-    PLOTS.tempavg.data.length = 0;
-    plot.update();
+    plot.PLOTS.temp1.data.length = 0;
+    plot.PLOTS.temp2.data.length = 0;
+    plot.PLOTS.temp3.data.length = 0;
+    plot.PLOTS.tempavg.data.length = 0;
 
     if (el.profile.value !== '') {
       const i = +el.profile.value;
@@ -214,6 +228,7 @@ el.start.onclick = () => {
     STATUS = 'idle';
     END_TIME = Date.now();
   }
+
   updateUI();
 };
 
@@ -297,3 +312,20 @@ if (window.location.hash !== '#ws') {
     console.log('opened websocket');
   };
 }
+el.profile_show.onclick = () => {
+  plot.PLOTS.profile.visible = !plot.PLOTS.profile.visible;
+  updateUI();
+};
+el.paste_show.onclick = () => {
+  plot.PLOTS.pase.visible = !plot.PLOTS.pase.visible;
+  updateUI();
+};
+el.profile_edit.onclick = () => {
+  plot.toggleActive('profile');
+  updateUI();
+};
+el.paste_edit.onclick = () => {
+  plot.toggleActive('paste');
+  updateUI();
+};
+};

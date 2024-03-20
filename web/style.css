@@ -21,6 +21,14 @@ aside {
   overflow: hidden;
   resize: horizontal;
 }
+aside h1 {
+  display: flex;
+  gap: 1rem;
+  font-size: 1.5em;
+}
+aside h1 span {
+  display: flex;
+}
 aside section {
   display: flex;
   flex-direction: column;
@@ -46,6 +54,18 @@ aside div label + label {
 
 .grow {
   flex-grow: 1;
+}
+
+button.icon {
+  border: none;
+  background: none;
+  appearance: none;
+  font: inherit;
+  min-width: 0;
+  cursor: pointer;
+}
+button.icon svg {
+  height: 0.5lh;
 }
 
 #plot {
