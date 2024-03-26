@@ -39,11 +39,6 @@ aside section > div {
   justify-content: space-between;
   gap: 4px;
 }
-aside input[type=range],
-aside select {
-  max-width: unset;
-  flex-grow: 1;
-}
 aside button,
 aside label {
   min-width: 80px;
@@ -54,6 +49,8 @@ aside div label + label {
 
 .grow {
   flex-grow: 1;
+  min-width: 0;
+  max-width: unset;
 }
 
 button.icon {
@@ -66,6 +63,10 @@ button.icon {
 }
 button.icon svg {
   height: 0.5lh;
+}
+
+option.new {
+  color: #00000080;
 }
 
 #plot {
