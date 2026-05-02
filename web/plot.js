@@ -8,6 +8,8 @@ const marginx = 3 * parseFloat(getComputedStyle(document.documentElement).fontSi
 const marginy = 2 * parseFloat(getComputedStyle(document.documentElement).fontSize);
 
 const svg = d3.select('#plot');
+const durationInput = document.getElementById('plot_duration');
+let minDuration = +durationInput.value;
 
 // Add the x-axis.
 const xa = svg.append('g');
@@ -47,6 +49,12 @@ crosshair.append('line')
 crosshair.append('line')
   .attr('id', 'cliney')
   .attr('stroke', 'currentColor');
+
+const editHint = svg.append('text')
+  .attr('display', 'none')
+  .attr('class', 'edit-hint')
+  .attr('text-anchor', 'end')
+  .text('double-click graph to add a point');
 
 const updateCrosshair = ([px, py]) => {
   const [time, temp] = [x.invert(px), y.invert(py)];
@@ -114,11 +122,13 @@ export const update = (transition=true) => {
   const times = d3.merge(Object.values(PLOTS).map(p => p.data.map(d => d[0])));
   const temps = d3.merge(Object.values(PLOTS).map(p => p.data.map(d => d[1])));
 
-  x.domain([0, d3.max([...times, 120])]).nice(30);
+  x.domain([0, d3.max([...times, minDuration])]).nice(30);
   y.domain([0, d3.max([...temps, 200])]).nice(25);
+  durationInput.value = Math.round(x.domain()[1]);
 
   const dur = transition ? null : 0;
 
+  editHint.attr('display', ACTIVE ? null : 'none');
   xa.transition().duration(dur).call(d3.axisBottom(x).tickFormat(minsec));
   ya.transition().duration(dur).call(d3.axisLeft(y).tickFormat(degc));
   for (const name of Object.keys(PLOTS)) {
@@ -186,6 +196,10 @@ const onresize = () => {
   y.range([height - marginy, marginy]);
   xa.transition().call(d3.axisBottom(x).tickFormat(minsec));
   ya.transition().call(d3.axisLeft(y).tickFormat(degc));
+  editHint
+    .attr('x', width - marginx)
+    .attr('y', marginy)
+    .attr('dy', '1em');
   for (const { path, data, points } of Object.values(PLOTS)) {
     path.transition().attr('d', line(data));
     points && points.transition().selectAll('circle')
@@ -197,6 +211,10 @@ const onresize = () => {
   ya.attr('transform', `translate(${marginx}, 0)`);
 };
 window.addEventListener('resize', onresize);
+durationInput.onchange = () => {
+  minDuration = Math.max(10, +durationInput.value || 120);
+  update(false);
+};
 
 svg
   .on('mousemove', (e) => {

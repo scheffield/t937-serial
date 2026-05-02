@@ -2,7 +2,7 @@
 <html>
   <head>
     <title>T-937/M Reflow Oven</title>
-    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="style.css?v=plot-duration" />
   </head>
   <body>
     <svg style="display: none">
@@ -101,7 +101,14 @@
         </select>
       </section>
     </aside>
-    <svg id="plot" />
-    <script type="module" src="main.js" ></script>
+    <main id="plot-panel">
+      <div id="plot-tools">
+        <label for="plot_duration">duration</label>
+        <input id="plot_duration" type="number" min="10" step="10" value="120" />
+        <span>s</span>
+      </div>
+      <svg id="plot" />
+    </main>
+    <script type="module" src="main.js?v=plot-duration" ></script>
   </body>
 </html>

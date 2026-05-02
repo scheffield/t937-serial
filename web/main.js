@@ -1,6 +1,6 @@
 import { ADDR, FUNC, ARG, Message } from './protocol.js';
 import { hex, concat, hash } from './utils.js';
-import * as plot from './plot.js';
+import * as plot from './plot.js?v=plot-duration';
 import * as PROTOCOL from './protocol.js';
 import * as UTILS from './utils.js';
 
