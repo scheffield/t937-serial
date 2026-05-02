@@ -30,6 +30,9 @@ export const ARG = {
   CONNECT_CONNECTING: 0x0100,
   CONNECT_CONNECTED: 0x0200,
 
+  // for ACK_READ
+  READ_ACK: 0x0100,
+
   // for *_PWM
   PWM_ON: 0x44,
   PWM_OFF: 0x88,

@@ -88,6 +88,7 @@ let START_TIME = null;
 let END_TIME = null;
 let TIMEOUT;
 let CONNECT_IN_PROGRESS = false;
+let PROFILE_READ = null;
 const USE_WEBSOCKET = window.location.hash === '#ws';
 const SERIAL_SUPPORTED = 'serial' in navigator;
 const TRANSPORT_ERROR = !USE_WEBSOCKET && !SERIAL_SUPPORTED ? 'WebSerial unavailable' : null;
@@ -140,6 +141,77 @@ const describeSerialError = (err, phase) => {
   return `serial ${phase} failed`;
 };
 
+const formatBytes = (data) =>
+  Array.from(data, byte => byte.toString(16).padStart(2, '0')).join(' ');
+
+const parseProfileReadChunk = (msg) => {
+  const data = msg.getDataArray();
+  if (data.length < 6) {
+    throw new Error(`profile read payload too short: ${data.length} bytes`);
+  }
+
+  const durationTicks = msg.get16(0);
+  const duration = durationTicks * 3;
+  const expectedTemperatures = duration % 6 === 0 ? duration / 6 : null;
+  const profile = data[2];
+  const chunk = data[3];
+  const rawTemperatures = [];
+  for (let i = 4; i + 1 < data.length; i += 2) {
+    rawTemperatures.push(msg.get16(i));
+  }
+
+  const temperatures = rawTemperatures.slice();
+  while (temperatures[temperatures.length - 1] === 0xffff) {
+    temperatures.pop();
+  }
+
+  return {
+    durationTicks,
+    duration,
+    expectedTemperatures,
+    profile,
+    chunk,
+    temperatures,
+    rawTemperatures,
+    ignoredPaddingValues: rawTemperatures.length - temperatures.length,
+    complete: temperatures.length < rawTemperatures.length,
+    raw: formatBytes(data),
+  };
+};
+
+const combineProfileReadChunks = (chunks) => {
+  const durationTicks = chunks[0]?.durationTicks ?? 0;
+  const duration = chunks[0]?.duration ?? 0;
+  const expectedTemperatures = chunks[0]?.expectedTemperatures ?? null;
+  const profile = chunks[0]?.profile ?? 0;
+  let temperatures = chunks.flatMap(chunk => chunk.temperatures);
+  if (expectedTemperatures !== null && temperatures.length > expectedTemperatures) {
+    temperatures = temperatures.slice(0, expectedTemperatures);
+  }
+
+  const rawTemperatures = chunks.flatMap(chunk => chunk.rawTemperatures);
+  const ignoredPaddingValues = chunks.reduce((sum, chunk) => sum + chunk.ignoredPaddingValues, 0);
+  const interval = temperatures.length > 1 ? duration / (temperatures.length - 1) : 0;
+  const points = temperatures.map((temp, i) => [Math.round(i * interval), temp]);
+  const complete = chunks.some(chunk => chunk.complete)
+    || (expectedTemperatures !== null && temperatures.length >= expectedTemperatures);
+
+  return {
+    durationTicks,
+    duration,
+    expectedTemperatures,
+    profile,
+    chunks: chunks.length,
+    lastChunk: chunks[chunks.length - 1]?.chunk ?? 0,
+    temperatures,
+    rawTemperatures,
+    ignoredPaddingValues,
+    complete,
+    points,
+    rawChunks: chunks.map(chunk => chunk.raw),
+  };
+};
+
 const updateUI = () => {
   el.connect.innerText = CONNECT_IN_PROGRESS ? 'connecting' : (!PORT ? 'connect' : 'disconnect');
   el.connect.disabled = (!!TRANSPORT_ERROR && !PORT) || CONNECT_IN_PROGRESS;
@@ -183,7 +255,7 @@ const updateUI = () => {
       break;
 
     case 'idle':
-      el.status.innerText = 'idle';
+      el.status.innerText = STATUS_MESSAGE ?? 'idle';
       break;
 
     case 'manual':
@@ -281,6 +353,48 @@ const onMessage = async (msg) => {
       break;
     }
 
+    case FUNC.O_READ: {
+      try {
+        const chunk = parseProfileReadChunk(msg);
+
+        if (!PROFILE_READ || PROFILE_READ.profile !== chunk.profile) {
+          PROFILE_READ = {
+            profile: chunk.profile,
+            chunks: [],
+          };
+        }
+
+        PROFILE_READ.chunks.push(chunk);
+        const profileData = combineProfileReadChunks(PROFILE_READ.chunks);
+        plot.PLOTS.profile.data = profileData.points;
+        plot.PLOTS.profile.visible = true;
+
+        if (el.profile.options[profileData.profile + 1]) {
+          el.profile.value = String(profileData.profile);
+        }
+
+        console.info('profile read chunk', chunk, profileData);
+        STATUS_MESSAGE = profileData.complete
+          ? `read profile ${profileData.profile + 1}`
+          : `reading profile ${profileData.profile + 1}: ${profileData.chunks} chunks`;
+        STATUS_TITLE = `${profileData.temperatures.length} merged temperature points over ${profileData.duration}s; expected ${profileData.expectedTemperatures ?? 'unknown'}; ignored ${profileData.ignoredPaddingValues} trailing 0xffff values.`;
+
+        const res = Message.from16(ADDR.OVEN, FUNC.C_ACK_READ, [ARG.READ_ACK]);
+        console.info('acknowledging profile read', res.toString(), res);
+        await PORT.write(res.buf);
+
+        if (profileData.complete) {
+          console.info('profile read complete', profileData);
+          PROFILE_READ = null;
+        }
+      } catch (err) {
+        console.error('failed to parse profile read response', err, msg);
+        STATUS_MESSAGE = 'profile read parse failed';
+        STATUS_TITLE = err?.message ?? String(err);
+      }
+      break;
+    }
+
     default:
       console.warn(`unknown func ${hex(msg.func)}`, msg);
       break;
@@ -329,6 +443,7 @@ for (const [slider, checkbox] of pwms) {
 el.start.onclick = () => {
   if (STATUS === 'idle') {
     STATUS = el.profile.value === '' ? 'manual' : 'running';
+    clearStatusMessage();
     START_TIME = Date.now();
     END_TIME = null;
 
@@ -353,6 +468,30 @@ el.start.onclick = () => {
   }
 
   updateUI();
+};
+
+el.read.onclick = async () => {
+  if (!PORT) return;
+
+  if (el.profile.value === '') {
+    console.warn('read requested without a selected oven profile');
+    STATUS_MESSAGE = 'select a profile to read';
+    STATUS_TITLE = 'Choose profile 1-8 before clicking read.';
+    updateUI();
+    return;
+  }
+
+  const i = +el.profile.value;
+  PROFILE_READ = {
+    profile: i,
+    chunks: [],
+  };
+  const msg = Message.from8(ADDR.OVEN, FUNC.C_REQ_READ, [i, ARG.REQUEST_READ]);
+  console.info(`requesting profile ${i + 1}`, msg.toString(), msg);
+  STATUS_MESSAGE = `reading profile ${i + 1}`;
+  STATUS_TITLE = `Sent C_REQ_READ for profile ${i + 1}; waiting for O_READ.`;
+  updateUI();
+  await PORT.write(msg.buf);
 };
 
 if (!USE_WEBSOCKET && SERIAL_SUPPORTED) {
