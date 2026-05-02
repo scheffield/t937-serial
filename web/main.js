@@ -82,9 +82,15 @@ const unsamplePlot = (data, tolerance_interval=4) => {
 
 let PORT = null; // { write(buf), disconnect() } | null
 let STATUS = null; // null | 'connecting' | 'idle' | 'manual' | 'running'
+let STATUS_MESSAGE = null;
+let STATUS_TITLE = null;
 let START_TIME = null;
 let END_TIME = null;
 let TIMEOUT;
+let CONNECT_IN_PROGRESS = false;
+const USE_WEBSOCKET = window.location.hash === '#ws';
+const SERIAL_SUPPORTED = 'serial' in navigator;
+const TRANSPORT_ERROR = !USE_WEBSOCKET && !SERIAL_SUPPORTED ? 'WebSerial unavailable' : null;
 
 plot.addPlot('paste', {
   color: 'slategray',
@@ -110,8 +116,40 @@ const elements = [
 ];
 const el = Object.fromEntries(elements.map(id => [id, document.getElementById(id)]));
 
+const setStatusMessage = (message, title=message) => {
+  STATUS_MESSAGE = message;
+  STATUS_TITLE = title;
+  updateUI();
+};
+
+const clearStatusMessage = () => {
+  STATUS_MESSAGE = null;
+  STATUS_TITLE = null;
+};
+
+const describeSerialError = (err, phase) => {
+  if (err?.name === 'AbortError') return 'port selection canceled';
+  if (err?.name === 'NotFoundError') return 'port selection canceled';
+  if (err?.name === 'SecurityError') return 'serial permission denied';
+
+  const message = err?.message ?? String(err);
+  if (/permission|access denied|denied/i.test(message)) return 'device permission denied';
+  if (/busy|in use|already open/i.test(message)) return 'device busy';
+  if (phase === 'parse') return 'invalid serial data';
+  if (phase === 'read') return 'serial read failed';
+  return `serial ${phase} failed`;
+};
+
 const updateUI = () => {
-  el.connect.innerText = !PORT ? 'connect' : 'disconnect';
+  el.connect.innerText = CONNECT_IN_PROGRESS ? 'connecting' : (!PORT ? 'connect' : 'disconnect');
+  el.connect.disabled = (!!TRANSPORT_ERROR && !PORT) || CONNECT_IN_PROGRESS;
+
+  const title = TRANSPORT_ERROR
+    ? 'Web Serial is not available in this browser. Use Chrome, Edge, or Chromium for hardware serial, or add #ws to use WebSocket development mode.'
+    : (STATUS_TITLE ?? '');
+  el.connect.title = title;
+  el.status.title = title;
+
   const ready = STATUS && STATUS !== 'connecting';
   el.profile.disabled = STATUS === 'running';
   el.start.innerText = (STATUS !== 'running' && STATUS !== 'manual') ? 'start' : 'stop';
@@ -129,13 +167,19 @@ const updateUI = () => {
 
   switch (STATUS) {
     case null:
-      el.status.innerText = '(disconnected)';
+      if (TRANSPORT_ERROR) {
+        el.status.innerText = `(${TRANSPORT_ERROR})`;
+      } else if (STATUS_MESSAGE) {
+        el.status.innerText = `(${STATUS_MESSAGE})`;
+      } else {
+        el.status.innerText = '(disconnected)';
+      }
       el.temps_chamber.innerText = '-';
       el.temps_controller.innerText = '-';
       break;
 
     case 'connecting':
-      el.status.innerText = '(connecting)';
+      el.status.innerText = STATUS_MESSAGE ? `(connecting: ${STATUS_MESSAGE})` : '(connecting)';
       break;
 
     case 'idle':
@@ -195,12 +239,15 @@ const onMessage = async (msg) => {
       switch (msg.get16(0)) {
         case ARG.CONNECT_CONNECTING:
           console.log('oven found');
+          STATUS_MESSAGE = 'handshake ACK sent';
+          STATUS_TITLE = 'Received an oven connection request and sent the acknowledgement.';
           const res = Message.from16(ADDR.OVEN, FUNC.C_ACK_CONNECT, [ARG.CONNECT_CONNECTED]);
           await PORT.write(res.buf);
           break;
 
         case ARG.CONNECT_CONNECTED:
           console.log('connection established');
+          clearStatusMessage();
           STATUS = 'idle';
           break;
       }
@@ -222,6 +269,7 @@ const onMessage = async (msg) => {
       el.temps_controller.innerText = `${temp3}°C`;
 
       if (!STATUS || STATUS === 'connecting') {
+        clearStatusMessage();
         STATUS = 'idle';
       } else if (STATUS === 'running' || STATUS == 'manual') {
         const t = plot.PLOTS.temp1.data.length;
@@ -307,33 +355,44 @@ el.start.onclick = () => {
   updateUI();
 };
 
-if (window.location.hash !== '#ws') {
+if (!USE_WEBSOCKET && SERIAL_SUPPORTED) {
   el.connect.onclick = async () => {
     if (!!PORT) return PORT.disconnect();
 
-    const port = await navigator.serial.requestPort();
-    await port.open({ baudRate: 38400 });
-    console.log('opened port');
+    let port, reader, writer;
+    let disconnecting = false;
 
-    let reader, writer;
     try {
+      CONNECT_IN_PROGRESS = true;
+      setStatusMessage('selecting port');
+
+      port = await navigator.serial.requestPort();
+      setStatusMessage('opening port');
+
+      await port.open({ baudRate: 38400 });
+      console.log('opened port');
+
       reader = port.readable.getReader();
       writer = port.writable.getWriter();
 
       const write = (buf) => writer.write(buf);
 
       const disconnect = async () => {
+        disconnecting = true;
         PORT = null;
         STATUS = null;
+        clearStatusMessage();
         updateUI();
 
         await reader.cancel().catch(() => null);
         await writer.close().catch(() => null);
-        await port.close();
       };
 
       PORT = { write, disconnect };
       STATUS = 'connecting';
+      STATUS_MESSAGE = 'waiting for oven';
+      STATUS_TITLE = 'The serial port opened. Waiting for the oven to send a T-937/M protocol frame.';
+      CONNECT_IN_PROGRESS = false;
       updateUI();
 
       let buffer = new Uint8Array();
@@ -351,13 +410,28 @@ if (window.location.hash !== '#ws') {
           buffer = buffer.slice(msg.length);
         } while (buffer.length);
       }
+    } catch (err) {
+      CONNECT_IN_PROGRESS = false;
+
+      if (!disconnecting) {
+        const message = err?.message ?? String(err);
+        const phase = /checksum mismatch/i.test(message) ? 'parse' : (reader ? 'read' : 'open');
+        console.error('serial connection failed', err);
+
+        PORT = null;
+        STATUS = null;
+        STATUS_MESSAGE = describeSerialError(err, phase);
+        STATUS_TITLE = `${STATUS_MESSAGE}: ${err?.name ?? 'Error'}${message ? `: ${message}` : ''}`;
+        updateUI();
+      }
     } finally {
       console.log('shutting down');
-      reader.releaseLock();
-      writer.releaseLock();
+      reader?.releaseLock();
+      writer?.releaseLock();
+      await port?.close().catch(() => null);
     }
   };
-} else {
+} else if (USE_WEBSOCKET) {
   el.connect.onclick = async () => {
     if (!!PORT) return disconnect();
 

@@ -13,6 +13,31 @@ This repo contains tools, notes and data from reverse engineering the Puhui T-93
 The directories contain READMEs with more information for each component.
 Some more information and commentary on the process can be found on [my blog][blog].
 
+## Python environment
+
+This repo uses [`uv`](https://docs.astral.sh/uv/) for Python dependency management.
+The Python dependencies are declared in `pyproject.toml`:
+
+- `websockets` for the simulator's WebSocket mode
+- `pyserial` for the simulator's serial loopback mode
+
+Create or update the local virtual environment from the repo root:
+
+    uv sync
+
+Run Python commands inside the environment without activating it:
+
+    uv run python simulator/__init__.py
+
+Or activate the environment in your shell:
+
+    source .venv/bin/activate
+    python simulator/__init__.py
+
+The web control panel itself is static browser code. The `python -m http.server`
+command in `web/README.md` is only a local file server; it does not provide the
+serial connection.
+
 ## Disclaimer and License
 The purpose of this project and the resulting software is to make the oven compatible with non-Windows systems, which are not supported by the manufacturer.
 To this end, the communication protocol has been reverse-engineered by observing it in action only, none of the original software has been decompiled.

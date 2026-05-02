@@ -1,0 +1,5 @@
+.venv/
+.uv-cache/
+__pycache__/
+*.py[cod]
+.python-version
