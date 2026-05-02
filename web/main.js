@@ -150,9 +150,14 @@ const parseProfileReadChunk = (msg) => {
     throw new Error(`profile read payload too short: ${data.length} bytes`);
   }
 
-  const durationTicks = msg.get16(0);
-  const duration = durationTicks * 3;
-  const expectedTemperatures = duration % 6 === 0 ? duration / 6 : null;
+  const temperatureBytes = msg.get16(0);
+  if (temperatureBytes % 2 !== 0) {
+    throw new Error(`profile temperature byte count is odd: ${temperatureBytes}`);
+  }
+
+  const expectedTemperatures = temperatureBytes / 2;
+  const secondsPerSample = 6;
+  const duration = expectedTemperatures * secondsPerSample;
   const profile = data[2];
   const chunk = data[3];
   const rawTemperatures = [];
@@ -160,44 +165,32 @@ const parseProfileReadChunk = (msg) => {
     rawTemperatures.push(msg.get16(i));
   }
 
-  const temperatures = rawTemperatures.slice();
-  while (temperatures[temperatures.length - 1] === 0xffff) {
-    temperatures.pop();
-  }
-
   return {
-    durationTicks,
+    temperatureBytes,
     duration,
     expectedTemperatures,
+    secondsPerSample,
     profile,
     chunk,
-    temperatures,
     rawTemperatures,
-    ignoredPaddingValues: rawTemperatures.length - temperatures.length,
-    complete: temperatures.length < rawTemperatures.length,
     raw: formatBytes(data),
   };
 };
 
 const combineProfileReadChunks = (chunks) => {
-  const durationTicks = chunks[0]?.durationTicks ?? 0;
+  const temperatureBytes = chunks[0]?.temperatureBytes ?? 0;
   const duration = chunks[0]?.duration ?? 0;
-  const expectedTemperatures = chunks[0]?.expectedTemperatures ?? null;
+  const expectedTemperatures = chunks[0]?.expectedTemperatures ?? 0;
+  const secondsPerSample = chunks[0]?.secondsPerSample ?? 6;
   const profile = chunks[0]?.profile ?? 0;
-  let temperatures = chunks.flatMap(chunk => chunk.temperatures);
-  if (expectedTemperatures !== null && temperatures.length > expectedTemperatures) {
-    temperatures = temperatures.slice(0, expectedTemperatures);
-  }
-
   const rawTemperatures = chunks.flatMap(chunk => chunk.rawTemperatures);
-  const ignoredPaddingValues = chunks.reduce((sum, chunk) => sum + chunk.ignoredPaddingValues, 0);
-  const interval = temperatures.length > 1 ? duration / (temperatures.length - 1) : 0;
-  const points = temperatures.map((temp, i) => [Math.round(i * interval), temp]);
-  const complete = chunks.some(chunk => chunk.complete)
-    || (expectedTemperatures !== null && temperatures.length >= expectedTemperatures);
+  const temperatures = rawTemperatures.slice(0, expectedTemperatures);
+  const ignoredPaddingValues = Math.max(0, rawTemperatures.length - temperatures.length);
+  const points = temperatures.map((temp, i) => [i * secondsPerSample, temp]);
+  const complete = rawTemperatures.length >= expectedTemperatures;
 
   return {
-    durationTicks,
+    temperatureBytes,
     duration,
     expectedTemperatures,
     profile,
@@ -206,6 +199,7 @@ const combineProfileReadChunks = (chunks) => {
     temperatures,
     rawTemperatures,
     ignoredPaddingValues,
+    secondsPerSample,
     complete,
     points,
     rawChunks: chunks.map(chunk => chunk.raw),
@@ -377,7 +371,7 @@ const onMessage = async (msg) => {
         STATUS_MESSAGE = profileData.complete
           ? `read profile ${profileData.profile + 1}`
           : `reading profile ${profileData.profile + 1}: ${profileData.chunks} chunks`;
-        STATUS_TITLE = `${profileData.temperatures.length} merged temperature points over ${profileData.duration}s; expected ${profileData.expectedTemperatures ?? 'unknown'}; ignored ${profileData.ignoredPaddingValues} trailing 0xffff values.`;
+        STATUS_TITLE = `${profileData.temperatures.length}/${profileData.expectedTemperatures} temperature points over ${profileData.duration}s; ${profileData.secondsPerSample}s/sample; ignored ${profileData.ignoredPaddingValues} extra trailing values.`;
 
         const res = Message.from16(ADDR.OVEN, FUNC.C_ACK_READ, [ARG.READ_ACK]);
         console.info('acknowledging profile read', res.toString(), res);
