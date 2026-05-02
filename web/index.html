@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html>
   <head>
+    <meta charset="utf-8" />
     <title>T-937/M Reflow Oven</title>
-    <link rel="stylesheet" href="style.css?v=plot-duration" />
+    <link rel="stylesheet" href="style.css?v=collinear-handles" />
   </head>
   <body>
     <svg style="display: none">
@@ -100,6 +101,22 @@
           <option value="" class="new">(new paste)</option>
         </select>
       </section>
+      <section id="curve_editor" class="curve-editor" hidden>
+        <h1 id="curve_editor_title">curve points</h1>
+        <table>
+          <thead>
+            <tr>
+              <th>time s</th>
+              <th>temp °C</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="curve_editor_body"></tbody>
+        </table>
+        <div>
+          <button id="curve_add" class="grow">add point</button>
+        </div>
+      </section>
     </aside>
     <main id="plot-panel">
       <div id="plot-tools">
@@ -109,6 +126,6 @@
       </div>
       <svg id="plot" />
     </main>
-    <script type="module" src="main.js?v=plot-duration" ></script>
+    <script type="module" src="main.js?v=collinear-handles" ></script>
   </body>
 </html>

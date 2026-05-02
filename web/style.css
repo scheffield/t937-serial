@@ -69,6 +69,44 @@ option.new {
   color: #00000080;
 }
 
+.curve-editor[hidden] {
+  display: none;
+}
+
+.curve-editor {
+  font-size: 12px;
+}
+
+.curve-editor table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.curve-editor th {
+  padding: 0 2px 2px;
+  text-align: left;
+  font-weight: 600;
+}
+
+.curve-editor td {
+  padding: 2px;
+}
+
+.curve-editor input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.curve-editor td:last-child {
+  width: 2rem;
+}
+
+.curve-editor td:last-child button {
+  width: 100%;
+  min-width: 0;
+}
+
 #plot-panel {
   flex: 1 0 400px;
   position: relative;
@@ -107,4 +145,29 @@ option.new {
   fill: #00000099;
   font: 12px system-ui, sans-serif;
   pointer-events: none;
+}
+
+#plot .curve-path {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#plot .sample-dot {
+  opacity: 0.45;
+}
+
+#plot .anchor-dot {
+  stroke: #fff;
+  stroke-width: 1.5px;
+}
+
+#plot .handles line {
+  opacity: 0.45;
+  stroke-dasharray: 3 3;
+}
+
+#plot .handles circle {
+  fill: #fff;
+  stroke: currentColor;
+  stroke-width: 1.5px;
 }

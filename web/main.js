@@ -1,6 +1,6 @@
 import { ADDR, FUNC, ARG, Message } from './protocol.js';
 import { hex, concat, hash } from './utils.js';
-import * as plot from './plot.js?v=plot-duration';
+import * as plot from './plot.js?v=collinear-handles';
 import * as PROTOCOL from './protocol.js';
 import * as UTILS from './utils.js';
 
@@ -26,60 +26,6 @@ window.send8 = (func, ...data) => {
   return PORT.write(msg.buf);
 };
 
-const samplePlot = (data, interval=4) => {
-  if (data.length < 2) return data;
-  data = data.slice();
-
-  const result = [];
-
-  let i = 0;
-  let prev;
-  while (data.length) {
-    while (data.length && data[0][0] <= i) {
-      prev = data.shift();
-    }
-
-    const next = data[0];
-    if (!next) {
-      result.push([ i,  prev[1] ]);
-      break;
-    }
-
-    const dtemp = next[1] - prev[1];
-    const dtime = next[0] - prev[0];
-    const t = (i - prev[0]) / dtime;
-    result.push([ i, Math.round(prev[1] + t * dtemp) ]);
-
-    i += interval;
-  }
-
-  return result;
-};
-
-const unsamplePlot = (data, tolerance_interval=4) => {
-  if (data.length < 2) return data;
-
-  const result = [];
-  result.push(data[0]);
-
-  const tolerance = 1.1 / tolerance_interval;
-
-  for (let i = 1; i < data.length - 1; i++) {
-    const prev = data[i - 1];
-    const curr = data[i];
-    const next = data[i + 1];
-
-    const left = (curr[1] - prev[1]) / (curr[0] - prev[0]);
-    const right = (next[1] - curr[1]) / (next[0] - curr[0]);
-
-    if (Math.abs(left - right) < tolerance) continue;
-    result.push(curr);
-  }
-
-  result.push(data[data.length - 1]);
-  return result;
-};
-
 let PORT = null; // { write(buf), disconnect() } | null
 let STATUS = null; // null | 'connecting' | 'idle' | 'manual' | 'running'
 let STATUS_MESSAGE = null;
@@ -95,12 +41,12 @@ const TRANSPORT_ERROR = !USE_WEBSOCKET && !SERIAL_SUPPORTED ? 'WebSerial unavail
 
 plot.addPlot('paste', {
   color: 'slategray',
-  data: [[0, 24]],
+  data: [[0, 24], [120, 24]],
   interactive: true,
 });
 plot.addPlot('profile', {
   color: 'teal',
-  data: [[0, 24]],
+  data: [[0, 24], [120, 24]],
   interactive: true,
 });
 plot.addPlot('temp1', { color: 'plum' });
@@ -360,7 +306,7 @@ const onMessage = async (msg) => {
 
         PROFILE_READ.chunks.push(chunk);
         const profileData = combineProfileReadChunks(PROFILE_READ.chunks);
-        plot.PLOTS.profile.data = profileData.points;
+        plot.setSamples('profile', profileData.points);
         plot.PLOTS.profile.visible = true;
 
         if (el.profile.options[profileData.profile + 1]) {
@@ -605,7 +551,7 @@ for (const p of ['profile', 'paste']) {
     updateUI();
   };
   el[p + '_clear'].onclick = () => {
-    plot.PLOTS[p].data = [[0, 24]];
+    plot.resetPlot(p);
     updateUI();
   };
 
@@ -614,7 +560,7 @@ for (const p of ['profile', 'paste']) {
     let data = window.localStorage[key];
     if (!data) return;
 
-    plot.PLOTS[p].data = JSON.parse(data).data;
+    plot.loadStored(p, JSON.parse(data));
     updateUI();
   };
 
@@ -629,15 +575,17 @@ for (const p of ['profile', 'paste']) {
       delete window.localStorage[key];
     }
 
-    const data = plot.PLOTS[p].data;
+    const record = plot.serialize(p, name);
+    if (!record) return;
+
     if (p === 'profile') {
-      const sampled = new Uint8Array(samplePlot(data).map(d => Math.round(d[1])));
-      key = `profile-${hash(sampled)}`;
+      const sampled = new Uint16Array(plot.getSamples(p).map(d => Math.round(d[1])));
+      key = `profile-${hash(sampled.buffer)}`;
     } else {
       key = `paste-${name}`;
     }
 
-    window.localStorage[key] = JSON.stringify({ name, data });
+    window.localStorage[key] = JSON.stringify(record);
     window.onstorage();
     el[p + '_stored'].value = key;
   };
