@@ -13,6 +13,19 @@ This repo contains tools, notes and data from reverse engineering the Puhui T-93
 The directories contain READMEs with more information for each component.
 Some more information and commentary on the process can be found on [my blog][blog].
 
+## Fork
+
+This repository is a fork of the original `t937-serial` repo at <https://git.s-ol.nu/t937-serial.git>.
+Code in this fork has been modified by Codex GPT-5.5 xhigh.
+
+Brief list of modifications:
+
+- implemented read from and write to the oven
+- added progress and error messages
+- set points can be added and modified in a table
+- graphs support Bezier style control
+- backup all profiles into a single json
+
 ## Python environment
 
 This repo uses [`uv`](https://docs.astral.sh/uv/) for Python dependency management.
