@@ -35,9 +35,14 @@ let END_TIME = null;
 let TIMEOUT;
 let CONNECT_IN_PROGRESS = false;
 let PROFILE_READ = null;
+let PROFILE_WRITE = null;
 const USE_WEBSOCKET = window.location.hash === '#ws';
 const SERIAL_SUPPORTED = 'serial' in navigator;
 const TRANSPORT_ERROR = !USE_WEBSOCKET && !SERIAL_SUPPORTED ? 'WebSerial unavailable' : null;
+const PROFILE_SAMPLE_INTERVAL = 6;
+const PROFILE_CHUNK_SAMPLES = 32;
+const PROFILE_PAD_TEMPERATURE = 0xffff;
+const PROFILE_MAX_TEMPERATURE = 400;
 
 plot.addPlot('paste', {
   color: 'slategray',
@@ -90,6 +95,9 @@ const describeSerialError = (err, phase) => {
 const formatBytes = (data) =>
   Array.from(data, byte => byte.toString(16).padStart(2, '0')).join(' ');
 
+const profileTemperature = (temp) =>
+  Math.max(0, Math.min(PROFILE_MAX_TEMPERATURE, Math.round(+temp || 0)));
+
 const parseProfileReadChunk = (msg) => {
   const data = msg.getDataArray();
   if (data.length < 6) {
@@ -102,7 +110,7 @@ const parseProfileReadChunk = (msg) => {
   }
 
   const expectedTemperatures = temperatureBytes / 2;
-  const secondsPerSample = 6;
+  const secondsPerSample = PROFILE_SAMPLE_INTERVAL;
   const duration = expectedTemperatures * secondsPerSample;
   const profile = data[2];
   const chunk = data[3];
@@ -120,6 +128,62 @@ const parseProfileReadChunk = (msg) => {
     chunk,
     rawTemperatures,
     raw: formatBytes(data),
+  };
+};
+
+const profileWritePayload = (profile, chunkIndex, temperatures) => {
+  const temperatureBytes = temperatures.length * 2;
+  if (temperatureBytes > 0xffff) {
+    throw new Error(`profile is too long: ${temperatures.length} temperature points`);
+  }
+  if (chunkIndex > 0xff) {
+    throw new Error(`profile needs too many chunks: ${chunkIndex + 1}`);
+  }
+
+  const payload = new Uint8Array(4 + PROFILE_CHUNK_SAMPLES * 2);
+  const view = new DataView(payload.buffer);
+  view.setUint16(0, temperatureBytes, false);
+  payload[2] = profile;
+  payload[3] = chunkIndex;
+
+  const offset = chunkIndex * PROFILE_CHUNK_SAMPLES;
+  for (let i = 0; i < PROFILE_CHUNK_SAMPLES; i++) {
+    const temp = temperatures[offset + i] ?? PROFILE_PAD_TEMPERATURE;
+    view.setUint16(4 + i * 2, temp, false);
+  }
+
+  return payload;
+};
+
+const buildProfileWrite = (profile, samples) => {
+  const temperatures = samples
+    .slice()
+    .sort((a, b) => a[0] - b[0])
+    .map(([, temp]) => profileTemperature(temp));
+
+  if (!temperatures.length) {
+    throw new Error('profile has no temperature points');
+  }
+
+  const chunks = [];
+  for (let offset = 0; offset < temperatures.length; offset += PROFILE_CHUNK_SAMPLES) {
+    const chunkIndex = chunks.length;
+    const payload = profileWritePayload(profile, chunkIndex, temperatures);
+    chunks.push({
+      index: chunkIndex,
+      offset,
+      count: Math.min(PROFILE_CHUNK_SAMPLES, temperatures.length - offset),
+      payload,
+      message: Message.from8(ADDR.OVEN, FUNC.C_WRITE, Array.from(payload)),
+    });
+  }
+
+  return {
+    profile,
+    temperatures,
+    chunks,
+    duration: temperatures.length * PROFILE_SAMPLE_INTERVAL,
+    secondsPerSample: PROFILE_SAMPLE_INTERVAL,
   };
 };
 
@@ -152,6 +216,37 @@ const combineProfileReadChunks = (chunks) => {
   };
 };
 
+const profileWriteStatusTitle = (write) =>
+  `${write.temperatures.length} temperature points over ${write.duration}s; ${write.secondsPerSample}s/sample; ${write.chunks.length} chunks.`;
+
+const sendNextProfileWriteChunk = async () => {
+  if (!PORT || !PROFILE_WRITE) return;
+
+  const chunk = PROFILE_WRITE.chunks[PROFILE_WRITE.nextChunk];
+  if (!chunk) {
+    console.info('profile write complete', PROFILE_WRITE);
+    STATUS_MESSAGE = `wrote profile ${PROFILE_WRITE.profile + 1}`;
+    STATUS_TITLE = profileWriteStatusTitle(PROFILE_WRITE);
+    PROFILE_WRITE = null;
+    updateUI();
+    return;
+  }
+
+  PROFILE_WRITE.waitingForAck = chunk.index;
+  STATUS_MESSAGE = `writing profile ${PROFILE_WRITE.profile + 1}: chunk ${chunk.index + 1}/${PROFILE_WRITE.chunks.length}`;
+  STATUS_TITLE = `${profileWriteStatusTitle(PROFILE_WRITE)} Last payload: ${formatBytes(chunk.payload)}`;
+  console.info('writing profile chunk', {
+    profile: PROFILE_WRITE.profile,
+    chunk: chunk.index,
+    offset: chunk.offset,
+    count: chunk.count,
+    payload: formatBytes(chunk.payload),
+    message: chunk.message.toString(),
+  }, chunk.message);
+  updateUI();
+  await PORT.write(chunk.message.buf);
+};
+
 const updateUI = () => {
   el.connect.innerText = CONNECT_IN_PROGRESS ? 'connecting' : (!PORT ? 'connect' : 'disconnect');
   el.connect.disabled = (!!TRANSPORT_ERROR && !PORT) || CONNECT_IN_PROGRESS;
@@ -163,11 +258,13 @@ const updateUI = () => {
   el.status.title = title;
 
   const ready = STATUS && STATUS !== 'connecting';
-  el.profile.disabled = STATUS === 'running';
+  const transferringProfile = !!PROFILE_READ || !!PROFILE_WRITE;
+  const idle = STATUS === 'idle';
+  el.profile.disabled = STATUS === 'running' || transferringProfile;
   el.start.innerText = (STATUS !== 'running' && STATUS !== 'manual') ? 'start' : 'stop';
-  el.start.disabled = !ready;
-  el.read.disabled = !ready;
-  el.write.disabled = !ready;
+  el.start.disabled = !ready || transferringProfile;
+  el.read.disabled = !idle || transferringProfile;
+  el.write.disabled = !idle || transferringProfile;
 
   el.profile_show.firstElementChild.firstElementChild.href.baseVal = plot.PLOTS.profile.visible ? '#i-eye' : '#i-no-eye';
   el.paste_show.firstElementChild.firstElementChild.href.baseVal = plot.PLOTS.paste.visible ? '#i-eye' : '#i-no-eye';
@@ -335,6 +432,33 @@ const onMessage = async (msg) => {
       break;
     }
 
+    case FUNC.O_ACK_WRITE: {
+      const ackRaw = formatBytes(msg.getDataArray());
+      console.info('profile write acknowledged', { raw: ackRaw, write: PROFILE_WRITE });
+
+      if (!PROFILE_WRITE) {
+        STATUS_MESSAGE = 'write acknowledged';
+        STATUS_TITLE = ackRaw ? `Received O_ACK_WRITE: ${ackRaw}` : 'Received O_ACK_WRITE.';
+        break;
+      }
+
+      const ackedChunk = PROFILE_WRITE.waitingForAck;
+      PROFILE_WRITE.nextChunk += 1;
+      PROFILE_WRITE.waitingForAck = null;
+
+      if (PROFILE_WRITE.nextChunk >= PROFILE_WRITE.chunks.length) {
+        STATUS_MESSAGE = `wrote profile ${PROFILE_WRITE.profile + 1}`;
+        STATUS_TITLE = `${profileWriteStatusTitle(PROFILE_WRITE)} Last ack was for chunk ${ackedChunk + 1}.`;
+        console.info('profile write complete', PROFILE_WRITE);
+        PROFILE_WRITE = null;
+      } else {
+        STATUS_MESSAGE = `wrote chunk ${ackedChunk + 1}; waiting to send next`;
+        STATUS_TITLE = profileWriteStatusTitle(PROFILE_WRITE);
+        await sendNextProfileWriteChunk();
+      }
+      break;
+    }
+
     default:
       console.warn(`unknown func ${hex(msg.func)}`, msg);
       break;
@@ -412,6 +536,7 @@ el.start.onclick = () => {
 
 el.read.onclick = async () => {
   if (!PORT) return;
+  if (STATUS !== 'idle') return;
 
   if (el.profile.value === '') {
     console.warn('read requested without a selected oven profile');
@@ -422,6 +547,7 @@ el.read.onclick = async () => {
   }
 
   const i = +el.profile.value;
+  PROFILE_WRITE = null;
   PROFILE_READ = {
     profile: i,
     chunks: [],
@@ -432,6 +558,53 @@ el.read.onclick = async () => {
   STATUS_TITLE = `Sent C_REQ_READ for profile ${i + 1}; waiting for O_READ.`;
   updateUI();
   await PORT.write(msg.buf);
+};
+
+el.write.onclick = async () => {
+  if (!PORT) return;
+  if (STATUS !== 'idle') return;
+
+  if (el.profile.value === '') {
+    console.warn('write requested without a selected oven profile');
+    STATUS_MESSAGE = 'select a profile to write';
+    STATUS_TITLE = 'Choose profile 1-8 before clicking write.';
+    updateUI();
+    return;
+  }
+
+  try {
+    const profile = +el.profile.value;
+    PROFILE_READ = null;
+    const write = buildProfileWrite(profile, plot.getSamples('profile'));
+    PROFILE_WRITE = {
+      ...write,
+      nextChunk: 0,
+      waitingForAck: null,
+    };
+
+    console.info('prepared profile write', {
+      profile,
+      temperatures: write.temperatures,
+      duration: write.duration,
+      chunks: write.chunks.map(chunk => ({
+        index: chunk.index,
+        offset: chunk.offset,
+        count: chunk.count,
+        payload: formatBytes(chunk.payload),
+      })),
+    });
+
+    STATUS_MESSAGE = `writing profile ${profile + 1}`;
+    STATUS_TITLE = profileWriteStatusTitle(write);
+    updateUI();
+    await sendNextProfileWriteChunk();
+  } catch (err) {
+    console.error('failed to prepare profile write', err);
+    PROFILE_WRITE = null;
+    STATUS_MESSAGE = 'profile write failed';
+    STATUS_TITLE = err?.message ?? String(err);
+    updateUI();
+  }
 };
 
 if (!USE_WEBSOCKET && SERIAL_SUPPORTED) {
@@ -460,6 +633,8 @@ if (!USE_WEBSOCKET && SERIAL_SUPPORTED) {
         disconnecting = true;
         PORT = null;
         STATUS = null;
+        PROFILE_READ = null;
+        PROFILE_WRITE = null;
         clearStatusMessage();
         updateUI();
 
@@ -499,6 +674,8 @@ if (!USE_WEBSOCKET && SERIAL_SUPPORTED) {
 
         PORT = null;
         STATUS = null;
+        PROFILE_READ = null;
+        PROFILE_WRITE = null;
         STATUS_MESSAGE = describeSerialError(err, phase);
         STATUS_TITLE = `${STATUS_MESSAGE}: ${err?.name ?? 'Error'}${message ? `: ${message}` : ''}`;
         updateUI();
@@ -534,6 +711,8 @@ if (!USE_WEBSOCKET && SERIAL_SUPPORTED) {
       console.log('shutting down');
       PORT = null;
       STATUS = null;
+      PROFILE_READ = null;
+      PROFILE_WRITE = null;
       updateUI();
     };
 

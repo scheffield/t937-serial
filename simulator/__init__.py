@@ -86,6 +86,7 @@ class DummyOven:
         self.temps = [24, 24, 24]
         self.heat = None
         self.cool = None
+        self.profiles = {}
 
     def step(self):
         rate = -2
@@ -107,6 +108,31 @@ class DummyOven:
 
     def stop(self, i):
         print(f"stopping profile {i+1}")
+
+    def write_profile_chunk(self, data):
+        temp_bytes = ru16(data[0:2])
+        sample_count = temp_bytes // 2
+        profile = data[2]
+        chunk = data[3]
+        temps = [
+            ru16(data[i : i + 2])
+            for i in range(4, len(data) - 1, 2)
+        ]
+
+        stored = self.profiles.setdefault(profile, [0xFFFF] * sample_count)
+        if len(stored) != sample_count:
+            stored[:] = [0xFFFF] * sample_count
+
+        offset = chunk * 32
+        for i, temp in enumerate(temps):
+            if offset + i >= sample_count:
+                break
+            stored[offset + i] = temp
+
+        print(
+            f"writing profile {profile+1}, chunk {chunk+1}, "
+            f"{sum(t != 0xFFFF for t in stored)}/{sample_count} samples"
+        )
 
 
 def wait_connect(port, parser):
@@ -171,7 +197,8 @@ def run(port):
                 pass
 
             elif msg[0] == FUNC_C_WRITE:
-                pass
+                oven.write_profile_chunk(msg[1])
+                port.write(parser.encode(ADDR_CTRL, FUNC_O_ACK_WRITE, b""))
 
             else:
                 print("unexpected message", msg)
