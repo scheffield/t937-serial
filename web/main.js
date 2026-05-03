@@ -1,6 +1,6 @@
 import { ADDR, FUNC, ARG, Message } from './protocol.js';
 import { hex, concat, hash } from './utils.js';
-import * as plot from './plot.js?v=collinear-handles';
+import * as plot from './plot.js?v=tangent-table';
 import * as PROTOCOL from './protocol.js';
 import * as UTILS from './utils.js';
 
@@ -306,7 +306,7 @@ const onMessage = async (msg) => {
 
         PROFILE_READ.chunks.push(chunk);
         const profileData = combineProfileReadChunks(PROFILE_READ.chunks);
-        plot.setSamples('profile', profileData.points);
+        plot.setSamples('profile', profileData.points, { record: false });
         plot.PLOTS.profile.visible = true;
 
         if (el.profile.options[profileData.profile + 1]) {
