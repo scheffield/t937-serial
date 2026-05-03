@@ -104,6 +104,14 @@
           <option value="" class="new">(new paste)</option>
         </select>
       </section>
+      <section>
+        <h1>backup</h1>
+        <div>
+          <button id="storage_export" class="grow">export json</button>
+          <button id="storage_import" class="grow">import json</button>
+          <input id="storage_file" type="file" accept="application/json,.json" hidden />
+        </div>
+      </section>
       <section id="curve_editor" class="curve-editor" hidden>
         <h1 id="curve_editor_title">curve points</h1>
         <table>
@@ -132,6 +140,6 @@
       </div>
       <svg id="plot" />
     </main>
-    <script type="module" src="main.js?v=write-profile" ></script>
+    <script type="module" src="main.js?v=backup-json" ></script>
   </body>
 </html>

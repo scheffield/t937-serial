@@ -65,6 +65,7 @@ const elements = [
   'heat', 'heat_mode', 'cool', 'cool_mode',
   'profile_load', 'profile_save', 'profile_delete', 'profile_show', 'profile_edit', 'profile_clear', 'profile_stored', 
   'paste_load', 'paste_save', 'paste_delete', 'paste_show', 'paste_edit', 'paste_clear', 'paste_stored',
+  'storage_export', 'storage_import', 'storage_file',
 ];
 const el = Object.fromEntries(elements.map(id => [id, document.getElementById(id)]));
 
@@ -219,6 +220,109 @@ const combineProfileReadChunks = (chunks) => {
 const profileWriteStatusTitle = (write) =>
   `${write.temperatures.length} temperature points over ${write.duration}s; ${write.secondsPerSample}s/sample; ${write.chunks.length} chunks.`;
 
+const storageKeys = () => Object.keys(window.localStorage)
+  .filter(key => key.startsWith('profile-') || key.startsWith('paste-'))
+  .sort();
+
+const parseStorageRecord = (key) => {
+  try {
+    const record = JSON.parse(window.localStorage[key]);
+    if (record && typeof record === 'object') return record;
+  } catch (err) {
+    console.warn(`ignoring invalid saved record ${key}`, err);
+  }
+  return null;
+};
+
+const savedRecords = () => Object.fromEntries(storageKeys()
+  .map(key => [key, parseStorageRecord(key)])
+  .filter(([, record]) => record));
+
+const currentRecords = () => ({
+  profile: plot.serialize('profile', 'current profile'),
+  paste: plot.serialize('paste', 'current paste'),
+});
+
+const backupPayload = () => ({
+  app: 't937-serial',
+  version: 1,
+  exportedAt: new Date().toISOString(),
+  selected: {
+    profile: el.profile_stored.value,
+    paste: el.paste_stored.value,
+  },
+  records: savedRecords(),
+  current: currentRecords(),
+});
+
+const downloadJson = (name, data) => {
+  const blob = new Blob([JSON.stringify(data, null, 2), '\n'], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+};
+
+const asRecordObject = (value) => {
+  if (typeof value === 'string') return JSON.parse(value);
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  throw new Error('record is not an object');
+};
+
+const importRecords = (records) => {
+  if (!records || typeof records !== 'object' || Array.isArray(records)) return 0;
+
+  let count = 0;
+  for (const [key, value] of Object.entries(records)) {
+    if (!key.startsWith('profile-') && !key.startsWith('paste-')) {
+      console.warn(`ignoring unsupported backup key ${key}`);
+      continue;
+    }
+
+    const record = asRecordObject(value);
+    if (!record.name || typeof record.name !== 'string') {
+      throw new Error(`${key} is missing a record name`);
+    }
+
+    window.localStorage[key] = JSON.stringify(record);
+    count += 1;
+  }
+
+  return count;
+};
+
+const importBackup = (backup) => {
+  if (!backup || typeof backup !== 'object' || Array.isArray(backup)) {
+    throw new Error('backup file is not a JSON object');
+  }
+
+  const records = backup.records ?? backup.localStorage ?? backup;
+  const count = importRecords(records);
+
+  if (backup.current?.profile) {
+    plot.loadStored('profile', asRecordObject(backup.current.profile));
+    plot.PLOTS.profile.visible = true;
+  }
+  if (backup.current?.paste) {
+    plot.loadStored('paste', asRecordObject(backup.current.paste));
+    plot.PLOTS.paste.visible = true;
+  }
+
+  window.onstorage();
+  if (backup.selected?.profile && window.localStorage[backup.selected.profile]) {
+    el.profile_stored.value = backup.selected.profile;
+  }
+  if (backup.selected?.paste && window.localStorage[backup.selected.paste]) {
+    el.paste_stored.value = backup.selected.paste;
+  }
+
+  return count;
+};
+
 const sendNextProfileWriteChunk = async () => {
   if (!PORT || !PROFILE_WRITE) return;
 
@@ -314,12 +418,13 @@ window.onstorage = () => {
   el.profile_stored.innerHTML = '<option value="" class="new">(new profile)</option>';
   el.paste_stored.innerHTML = '<option value="" class="new">(new paste)</option>';
 
-  for (const key of Object.keys(window.localStorage)) {
+  for (const key of storageKeys()) {
+    const data = parseStorageRecord(key);
+    if (!data) continue;
+
     if (key.startsWith('profile-')) {
-      const data = JSON.parse(window.localStorage[key]);
       el.profile_stored.add(new Option(data.name, key));
     } else if (key.startsWith('paste-')) {
-      const data = JSON.parse(window.localStorage[key]);
       el.paste_stored.add(new Option(data.name, key));
     }
   }
@@ -602,6 +707,38 @@ el.write.onclick = async () => {
     console.error('failed to prepare profile write', err);
     PROFILE_WRITE = null;
     STATUS_MESSAGE = 'profile write failed';
+    STATUS_TITLE = err?.message ?? String(err);
+    updateUI();
+  }
+};
+
+el.storage_export.onclick = () => {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backup = backupPayload();
+  downloadJson(`t937-serial-${stamp}.json`, backup);
+  STATUS_MESSAGE = `exported ${Object.keys(backup.records).length} saved records`;
+  STATUS_TITLE = 'The export also includes the current reflow profile and paste spec shown on the graph.';
+  updateUI();
+};
+
+el.storage_import.onclick = () => {
+  el.storage_file.click();
+};
+
+el.storage_file.onchange = async () => {
+  const file = el.storage_file.files?.[0];
+  el.storage_file.value = '';
+  if (!file) return;
+
+  try {
+    const backup = JSON.parse(await file.text());
+    const count = importBackup(backup);
+    STATUS_MESSAGE = `imported ${count} saved records`;
+    STATUS_TITLE = file.name;
+    updateUI();
+  } catch (err) {
+    console.error('failed to import backup', err);
+    STATUS_MESSAGE = 'backup import failed';
     STATUS_TITLE = err?.message ?? String(err);
     updateUI();
   }
